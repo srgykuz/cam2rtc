@@ -1,0 +1,77 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/google/uuid"
+	"github.com/pion/webrtc/v4"
+)
+
+type config struct {
+	flags  configFlags
+	webrtc webrtc.Configuration
+}
+
+type configFlags struct {
+	local, remote string
+	read, write   string
+}
+
+func newConfig() config {
+	local := flag.String("local", "", "Address in the ip:port form at which this peer is reachable by the remote peer")
+	remote := flag.String("remote", "", "Address in the ip:port form at which the remote peer is reachable by this peer")
+	read := flag.String("read", "", "Path to a file to read from")
+	write := flag.String("write", "", "Path to a file to write to")
+
+	flag.Parse()
+
+	cfg := config{
+		flags: configFlags{
+			local:  *local,
+			remote: *remote,
+			read:   *read,
+			write:  *write,
+		},
+		webrtc: webrtc.Configuration{
+			ICEServers: []webrtc.ICEServer{
+				{
+					URLs: []string{"stun:stun.l.google.com:19302"},
+				},
+			},
+		},
+	}
+
+	return cfg
+}
+
+func checkConfig(cfg config) error {
+	if len(cfg.flags.local) == 0 {
+		return errors.New("local is missing")
+	}
+
+	return nil
+}
+
+func newID() string {
+	return uuid.New().String()
+}
+
+func initLog() {
+	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds | log.Lshortfile)
+}
+
+func waitSIGINT(ctx context.Context) {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, syscall.SIGINT)
+
+	select {
+	case <-ctx.Done():
+	case <-ch:
+	}
+}
