@@ -11,6 +11,8 @@ import (
 	"github.com/pion/webrtc/v4/pkg/media"
 	"github.com/pion/webrtc/v4/pkg/media/h264reader"
 	"github.com/pion/webrtc/v4/pkg/media/h264writer"
+	"github.com/pion/webrtc/v4/pkg/media/ivfreader"
+	"github.com/pion/webrtc/v4/pkg/media/ivfwriter"
 )
 
 func openIn(name string) (io.ReadCloser, error) {
@@ -79,6 +81,63 @@ func streamH264(in io.Reader, track *webrtc.TrackLocalStaticSample) error {
 
 func saveH264(out io.Writer, track *webrtc.TrackRemote) error {
 	writer := h264writer.NewWith(out)
+
+	if track.Kind() != webrtc.RTPCodecTypeVideo {
+		return fmt.Errorf("unknown track kind: %v", track.Kind())
+	}
+
+	for {
+		rtp, _, err := track.ReadRTP()
+
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+
+		if err != nil {
+			return err
+		}
+
+		if err := writer.WriteRTP(rtp); err != nil {
+			return err
+		}
+	}
+}
+
+func streamIVF(in io.Reader, track *webrtc.TrackLocalStaticSample) error {
+	reader, _, err := ivfreader.NewWith(in)
+
+	if err != nil {
+		return err
+	}
+
+	for {
+		frame, _, err := reader.ParseNextFrame()
+
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+
+		if err != nil {
+			return err
+		}
+
+		sample := media.Sample{
+			Data:     frame,
+			Duration: time.Second / 30,
+		}
+
+		if err := track.WriteSample(sample); err != nil {
+			return err
+		}
+	}
+}
+
+func saveIVF(out io.Writer, track *webrtc.TrackRemote) error {
+	writer, err := ivfwriter.NewWith(out)
+
+	if err != nil {
+		return err
+	}
 
 	if track.Kind() != webrtc.RTPCodecTypeVideo {
 		return fmt.Errorf("unknown track kind: %v", track.Kind())

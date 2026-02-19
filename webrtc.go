@@ -233,6 +233,25 @@ func (conn connection) addTrackH264(id, streamID string) (*webrtc.TrackLocalStat
 	return track, sender, nil
 }
 
+func (conn connection) addTrackIVF(id, streamID string) (*webrtc.TrackLocalStaticSample, *webrtc.RTPSender, error) {
+	codec := webrtc.RTPCodecCapability{
+		MimeType: webrtc.MimeTypeVP8,
+	}
+	track, err := webrtc.NewTrackLocalStaticSample(codec, id, streamID)
+
+	if err != nil {
+		return nil, nil, err
+	}
+
+	sender, err := conn.peer.AddTrack(track)
+
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return track, sender, nil
+}
+
 func (conn connection) waitTrack() (*webrtc.TrackRemote, *webrtc.RTPReceiver) {
 	var tr *webrtc.TrackRemote
 	var rec *webrtc.RTPReceiver

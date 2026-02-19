@@ -55,7 +55,7 @@ func main() {
 
 			track, _ := conn.waitTrack()
 
-			if err := saveH264(out, track); err != nil {
+			if err := saveIVF(out, track); err != nil {
 				log.Fatal(err)
 			}
 		})
@@ -77,7 +77,7 @@ func main() {
 		}
 
 		setConnection(conn.id, conn)
-		track, sender, err := conn.addTrackH264("video", "test")
+		track, sender, err := conn.addTrackIVF("video", "test")
 
 		if err != nil {
 			log.Fatal(err)
@@ -101,7 +101,7 @@ func main() {
 			log.Printf("%v: stream start", conn.idS)
 			defer log.Printf("%v: stream stop", conn.idS)
 
-			if err := streamH264(in, track); err != nil {
+			if err := streamIVF(in, track); err != nil {
 				log.Fatal(err)
 			}
 		}()
