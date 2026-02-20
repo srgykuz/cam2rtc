@@ -91,7 +91,7 @@ func (sig *signaling) connHandler(id string) (connection, error) {
 	}
 
 	var err error
-	conn, err = openConnection(sig.cfg, id)
+	conn, err = newConnection(sig.cfg, id)
 
 	if err != nil {
 		return connection{}, err
@@ -100,7 +100,18 @@ func (sig *signaling) connHandler(id string) (connection, error) {
 	sig.setConnection(conn.id, conn)
 
 	if sig.onConnectionHandler != nil {
-		go sig.onConnectionHandler(conn)
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+			sig.onConnectionHandler(conn)
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			panic("onConnection must not be long-running")
+		}
 	}
 
 	return conn, nil

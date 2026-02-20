@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"log"
 	"sync"
-	"time"
+
+	"github.com/pion/webrtc/v4"
 )
 
 func main() {
@@ -43,15 +44,15 @@ func main() {
 		defer out.Close()
 
 		sig.onConnection(func(conn connection) {
-			if err := conn.addTransceiverVideo(); err != nil {
+			if err := conn.addReceiver(codecVP8); err != nil {
 				log.Fatal(err)
 			}
 
-			track, _ := conn.waitTrack()
-
-			if err := saveIVF(out, track); err != nil {
-				log.Fatal(err)
-			}
+			conn.onTrack(func(tr *webrtc.TrackRemote, re *webrtc.RTPReceiver) {
+				if err := saveIVF(out, tr); err != nil {
+					log.Fatal(err)
+				}
+			})
 		})
 	}
 
@@ -64,14 +65,14 @@ func main() {
 
 		defer in.Close()
 
-		conn, err := openConnection(cfg.webrtc, newID())
+		conn, err := newConnection(cfg.webrtc, newID())
 
 		if err != nil {
 			log.Fatal(err)
 		}
 
 		sig.setConnection(conn.id, conn)
-		track, sender, err := conn.addTrackIVF("video", "test")
+		track, sender, err := conn.addTrack(codecVP8, "test", "stream")
 
 		if err != nil {
 			log.Fatal(err)
@@ -90,26 +91,23 @@ func main() {
 		go func() {
 			// defer runWG.Done()
 
-			<-conn.onConnected.Done()
+			<-conn.onRemoteConnected
 
-			log.Printf("%v: stream start", conn.idS)
-			defer log.Printf("%v: stream stop", conn.idS)
+			log.Printf("%v: stream start", conn.idLog)
+			defer log.Printf("%v: stream stop", conn.idLog)
 
 			if err := streamIVF(in, track); err != nil {
 				log.Fatal(err)
 			}
 		}()
 
-		if err := conn.startICEGathering(); err != nil {
+		if err := conn.initSDP(sdpOffer); err != nil {
 			log.Fatal(err)
 		}
 
-		select {
-		case <-time.After(5 * time.Second):
-		case <-conn.iceCompleted.Done():
-		}
+		<-conn.onSDPReady
 
-		if err := conn.sendOffer(cfg.flags.remote); err != nil {
+		if err := conn.sendSDP(cfg.flags.remote); err != nil {
 			log.Fatal(err)
 		}
 	}
