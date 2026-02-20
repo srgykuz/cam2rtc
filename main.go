@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"log"
 	"sync"
+	"time"
 )
 
 func main() {
 	initLog()
 	cfg := newConfig()
-	sig := initSignaling()
+	sig := initSignaling(cfg)
 
 	if err := checkConfig(cfg); err != nil {
 		log.Fatal(err)
@@ -26,15 +27,6 @@ func main() {
 		log.Printf("listening at %v", cfg.flags.local)
 
 		if err := listenSignaling(runCtx, cfg.flags.local); err != nil {
-			log.Fatal(err)
-		}
-	}()
-
-	runWG.Add(1)
-	go func() {
-		defer runWG.Done()
-
-		if err := handleSignaling(runCtx, cfg, sig); err != nil {
 			log.Fatal(err)
 		}
 	}()
@@ -70,7 +62,7 @@ func main() {
 
 		defer in.Close()
 
-		conn, err := openConnection(cfg.webrtc, newID(), cfg.flags.local, cfg.flags.remote)
+		conn, err := openConnection(cfg.webrtc, newID())
 
 		if err != nil {
 			log.Fatal(err)
@@ -106,7 +98,16 @@ func main() {
 			}
 		}()
 
-		if err := conn.sendOffer(); err != nil {
+		if err := conn.startICEGathering(); err != nil {
+			log.Fatal(err)
+		}
+
+		select {
+		case <-time.After(5 * time.Second):
+		case <-conn.iceCompleted.Done():
+		}
+
+		if err := conn.sendOffer(cfg.flags.remote); err != nil {
 			log.Fatal(err)
 		}
 	}

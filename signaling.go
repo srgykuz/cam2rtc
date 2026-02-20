@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"sync"
 	"time"
@@ -16,8 +15,6 @@ import (
 )
 
 type signaling struct {
-	ice                    chan signalingICE
-	sdp                    chan signalingSDP
 	onNewConnectionHandler func(connection)
 }
 
@@ -25,32 +22,16 @@ func (sig *signaling) onNewConnection(f func(connection)) {
 	sig.onNewConnectionHandler = f
 }
 
-type signalingICE struct {
-	ConnID  string                  `json:"connID"`
-	ReplyTo string                  `json:"replyTo"`
-	Data    webrtc.ICECandidateInit `json:"data"`
-}
-
 type signalingSDP struct {
-	ConnID  string                    `json:"connID"`
-	ReplyTo string                    `json:"replyTo"`
-	Data    webrtc.SessionDescription `json:"data"`
+	ConnID string                    `json:"connID"`
+	Data   webrtc.SessionDescription `json:"data"`
 }
 
-func initSignaling() signaling {
-	sig := signaling{
-		ice: make(chan signalingICE, 100),
-		sdp: make(chan signalingSDP, 100),
-	}
+func initSignaling(cfg config) *signaling {
+	sig := &signaling{}
 
-	http.HandleFunc("/ice", func(w http.ResponseWriter, r *http.Request) {
-		if err := iceHandler(w, r, sig); err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			w.Write([]byte(err.Error()))
-		}
-	})
 	http.HandleFunc("/sdp", func(w http.ResponseWriter, r *http.Request) {
-		if err := sdpHandler(w, r, sig); err != nil {
+		if err := sdpHandler(w, r, cfg, sig); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			w.Write([]byte(err.Error()))
 		}
@@ -82,9 +63,9 @@ func listenSignaling(ctx context.Context, addr string) error {
 	return nil
 }
 
-func iceHandler(w http.ResponseWriter, r *http.Request, sig signaling) error {
+func bodyHandler(r *http.Request, v any) error {
 	if ct := r.Header.Get("Content-Type"); ct != "application/json" {
-		return fmt.Errorf("invalid content type: %v", ct)
+		return fmt.Errorf("unsupported content type: %v", ct)
 	}
 
 	payload, err := io.ReadAll(r.Body)
@@ -93,86 +74,53 @@ func iceHandler(w http.ResponseWriter, r *http.Request, sig signaling) error {
 		return err
 	}
 
-	var data signalingICE
-
-	if err := json.Unmarshal(payload, &data); err != nil {
+	if err := json.Unmarshal(payload, v); err != nil {
 		return err
 	}
-
-	select {
-	case sig.ice <- data:
-	default:
-		log.Fatal("buffer exhaustion")
-	}
-
-	w.WriteHeader(http.StatusOK)
 
 	return nil
 }
 
-func sdpHandler(w http.ResponseWriter, r *http.Request, sig signaling) error {
-	if ct := r.Header.Get("Content-Type"); ct != "application/json" {
-		return fmt.Errorf("invalid content type: %v", ct)
-	}
-
-	payload, err := io.ReadAll(r.Body)
-
-	if err != nil {
-		return err
-	}
-
+func sdpHandler(w http.ResponseWriter, r *http.Request, cfg config, sig *signaling) error {
 	var data signalingSDP
 
-	if err := json.Unmarshal(payload, &data); err != nil {
+	if err := bodyHandler(r, &data); err != nil {
 		return err
 	}
 
-	select {
-	case sig.sdp <- data:
-	default:
-		log.Fatal("buffer exhaustion")
-	}
-
-	w.WriteHeader(http.StatusOK)
-
-	return nil
-}
-
-func sendICE(addr string, data signalingICE) error {
-	payload, err := json.Marshal(data)
+	conn, err := connHandler(data.ConnID, cfg, sig)
 
 	if err != nil {
 		return err
 	}
 
-	body := bytes.NewReader(payload)
-	uri := fmt.Sprintf("http://%v/ice", addr)
-	resp, err := http.Post(uri, "application/json", body)
+	answer, err := conn.handleSDP(data)
 
 	if err != nil {
 		return err
 	}
 
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-		msg, err := io.ReadAll(resp.Body)
+	if answer.ConnID == "" {
+		w.WriteHeader(http.StatusOK)
+	} else {
+		payload, err := json.Marshal(answer)
 
 		if err != nil {
 			return err
 		}
 
-		return fmt.Errorf("HTTP %v: %v", resp.StatusCode, msg)
+		w.WriteHeader(http.StatusCreated)
+		w.Write(payload)
 	}
 
 	return nil
 }
 
-func sendSDP(addr string, data signalingSDP) error {
+func sendSDP(addr string, data signalingSDP) (signalingSDP, error) {
 	payload, err := json.Marshal(data)
 
 	if err != nil {
-		return err
+		return signalingSDP{}, err
 	}
 
 	body := bytes.NewReader(payload)
@@ -180,7 +128,7 @@ func sendSDP(addr string, data signalingSDP) error {
 	resp, err := http.Post(uri, "application/json", body)
 
 	if err != nil {
-		return err
+		return signalingSDP{}, err
 	}
 
 	defer resp.Body.Close()
@@ -189,13 +137,29 @@ func sendSDP(addr string, data signalingSDP) error {
 		msg, err := io.ReadAll(resp.Body)
 
 		if err != nil {
-			return err
+			return signalingSDP{}, err
 		}
 
-		return fmt.Errorf("HTTP %v: %v", resp.StatusCode, msg)
+		return signalingSDP{}, fmt.Errorf("HTTP %v: %v", resp.StatusCode, msg)
 	}
 
-	return nil
+	if resp.StatusCode == http.StatusCreated {
+		result, err := io.ReadAll(resp.Body)
+
+		if err != nil {
+			return signalingSDP{}, err
+		}
+
+		var answer signalingSDP
+
+		if err := json.Unmarshal(result, &answer); err != nil {
+			return signalingSDP{}, err
+		}
+
+		return answer, nil
+	}
+
+	return signalingSDP{}, nil
 }
 
 var connections map[string]connection = map[string]connection{}
@@ -230,57 +194,27 @@ func getConnections() []connection {
 	return conns
 }
 
-func handleSignaling(ctx context.Context, cfg config, sig signaling) error {
-	for {
-		var err error
-		var ice signalingICE
-		var sdp signalingSDP
+func connHandler(connID string, cfg config, sig *signaling) (connection, error) {
+	if connID == "" {
+		return connection{}, errors.New("empty connection id")
+	}
 
-		select {
-		case <-ctx.Done():
-			return nil
-		case ice = <-sig.ice:
-		case sdp = <-sig.sdp:
-		}
+	conn, exists := getConnection(connID)
+	var err error
 
-		var connID, replyTo string
-
-		if ice.ConnID != "" {
-			connID = ice.ConnID
-			replyTo = ice.ReplyTo
-		} else if sdp.ConnID != "" {
-			connID = sdp.ConnID
-			replyTo = sdp.ReplyTo
-		}
-
-		if connID == "" {
-			return errors.New("empty connection id")
-		}
-
-		conn, exists := getConnection(connID)
-
-		if !exists {
-			conn, err = openConnection(cfg.webrtc, connID, cfg.flags.local, replyTo)
-
-			if err != nil {
-				return err
-			}
-
-			setConnection(conn.id, conn)
-
-			if sig.onNewConnectionHandler != nil {
-				go sig.onNewConnectionHandler(conn)
-			}
-		}
-
-		if ice.ConnID != "" {
-			err = conn.handleICE(ice)
-		} else if sdp.ConnID != "" {
-			err = conn.handleSDP(sdp)
-		}
+	if !exists {
+		conn, err = openConnection(cfg.webrtc, connID)
 
 		if err != nil {
-			return err
+			return connection{}, err
+		}
+
+		setConnection(conn.id, conn)
+
+		if sig.onNewConnectionHandler != nil {
+			go sig.onNewConnectionHandler(conn)
 		}
 	}
+
+	return conn, nil
 }

@@ -2,30 +2,31 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
-	"sync"
 
 	"github.com/pion/webrtc/v4"
 )
 
 type connection struct {
-	id, idS, local, remote string
-	peer                   *webrtc.PeerConnection
-	pendingCandidates      []*webrtc.ICECandidate
-	pendingCandidatesMu    *sync.Mutex
-	onConnected            context.Context
-	onConnectedCancel      context.CancelFunc
-	onDisconnected         context.Context
-	onDisconnectedCancel   context.CancelFunc
+	id, idS              string
+	peer                 *webrtc.PeerConnection
+	iceCompleted         context.Context
+	iceCompletedCancel   context.CancelFunc
+	onConnected          context.Context
+	onConnectedCancel    context.CancelFunc
+	onDisconnected       context.Context
+	onDisconnectedCancel context.CancelFunc
 }
 
-func openConnection(cfg webrtc.Configuration, id, local, remote string) (connection, error) {
+func openConnection(cfg webrtc.Configuration, id string) (connection, error) {
 	peer, err := webrtc.NewPeerConnection(cfg)
 
 	if err != nil {
 		return connection{}, err
 	}
 
+	iceCompleted, iceCompletedCancel := context.WithCancel(context.Background())
 	onConnected, onConnectedCancel := context.WithCancel(context.Background())
 	onDisconnected, onDisconnectedCancel := context.WithCancel(context.Background())
 
@@ -38,11 +39,9 @@ func openConnection(cfg webrtc.Configuration, id, local, remote string) (connect
 	conn := connection{
 		id:                   id,
 		idS:                  idShort,
-		local:                local,
-		remote:               remote,
 		peer:                 peer,
-		pendingCandidates:    make([]*webrtc.ICECandidate, 0),
-		pendingCandidatesMu:  &sync.Mutex{},
+		iceCompleted:         iceCompleted,
+		iceCompletedCancel:   iceCompletedCancel,
 		onConnected:          onConnected,
 		onConnectedCancel:    onConnectedCancel,
 		onDisconnected:       onDisconnected,
@@ -55,12 +54,15 @@ func openConnection(cfg webrtc.Configuration, id, local, remote string) (connect
 	peer.OnTrack(conn.onTrack)
 
 	log.Printf("%v: opened", conn.idS)
-	log.Printf("%v: %v <-> %v", conn.idS, conn.local, conn.remote)
 
 	return conn, nil
 }
 
 func (conn connection) Close() error {
+	if conn.iceCompletedCancel != nil {
+		conn.iceCompletedCancel()
+	}
+
 	if conn.onConnectedCancel != nil {
 		conn.onConnectedCancel()
 	}
@@ -80,35 +82,13 @@ func (conn connection) Close() error {
 	return nil
 }
 
-func (conn connection) handleICE(ice signalingICE) error {
-	log.Printf("%v: got remote ICE: %v", conn.idS, ice.Data.Candidate)
-
-	return conn.peer.AddICECandidate(ice.Data)
-}
-
 func (conn connection) onICECandidate(cand *webrtc.ICECandidate) {
 	if cand == nil {
+		conn.iceCompletedCancel()
 		return
 	}
 
 	log.Printf("%v: got local ICE: %v", conn.idS, cand.ToJSON().Candidate)
-
-	conn.pendingCandidatesMu.Lock()
-	defer conn.pendingCandidatesMu.Unlock()
-
-	if conn.peer.RemoteDescription() == nil {
-		conn.pendingCandidates = append(conn.pendingCandidates, cand)
-	} else {
-		data := signalingICE{
-			ConnID:  conn.id,
-			ReplyTo: conn.local,
-			Data:    cand.ToJSON(),
-		}
-
-		if err := sendICE(conn.remote, data); err != nil {
-			log.Print(err)
-		}
-	}
 }
 
 func (conn connection) onICEConnectionStateChange(state webrtc.ICEConnectionState) {
@@ -135,60 +115,38 @@ func (conn connection) onTrack(tr *webrtc.TrackRemote, rec *webrtc.RTPReceiver) 
 	log.Printf("%v: new track: %v %v %v", conn.idS, tr.ID(), tr.StreamID(), tr.Kind().String())
 }
 
-func (conn connection) handleSDP(sdp signalingSDP) error {
+func (conn connection) handleSDP(sdp signalingSDP) (signalingSDP, error) {
 	log.Printf("%v: got remote SDP", conn.idS)
 
 	if err := conn.peer.SetRemoteDescription(sdp.Data); err != nil {
-		return err
+		return signalingSDP{}, err
 	}
 
 	if conn.peer.LocalDescription() != nil {
-		return nil
+		return signalingSDP{}, nil
 	}
 
 	answer, err := conn.peer.CreateAnswer(nil)
 
 	if err != nil {
-		return err
+		return signalingSDP{}, err
 	}
 
 	data := signalingSDP{
-		ConnID:  conn.id,
-		ReplyTo: conn.local,
-		Data:    answer,
-	}
-
-	if err := sendSDP(conn.remote, data); err != nil {
-		return err
+		ConnID: conn.id,
+		Data:   answer,
 	}
 
 	if err := conn.peer.SetLocalDescription(answer); err != nil {
-		return err
+		return signalingSDP{}, err
 	}
 
 	log.Printf("%v: answer sent", conn.idS)
 
-	conn.pendingCandidatesMu.Lock()
-	defer conn.pendingCandidatesMu.Unlock()
-
-	for _, cand := range conn.pendingCandidates {
-		data := signalingICE{
-			ConnID:  conn.id,
-			ReplyTo: conn.local,
-			Data:    cand.ToJSON(),
-		}
-
-		if err := sendICE(conn.remote, data); err != nil {
-			return err
-		}
-	}
-
-	conn.pendingCandidates = make([]*webrtc.ICECandidate, 0)
-
-	return nil
+	return data, nil
 }
 
-func (conn connection) sendOffer() error {
+func (conn connection) startICEGathering() error {
 	offer, err := conn.peer.CreateOffer(nil)
 
 	if err != nil {
@@ -199,17 +157,35 @@ func (conn connection) sendOffer() error {
 		return err
 	}
 
-	data := signalingSDP{
-		ConnID:  conn.id,
-		ReplyTo: conn.local,
-		Data:    offer,
+	return nil
+}
+
+func (conn connection) sendOffer(addr string) error {
+	offer := conn.peer.LocalDescription()
+
+	if offer == nil {
+		return errors.New("offer is nil")
 	}
 
-	if err := sendSDP(conn.remote, data); err != nil {
+	data := signalingSDP{
+		ConnID: conn.id,
+		Data:   *offer,
+	}
+	answer, err := sendSDP(addr, data)
+
+	log.Printf("%v: offer sent", conn.idS)
+
+	if err != nil {
 		return err
 	}
 
-	log.Printf("%v: offer sent", conn.idS)
+	if answer.ConnID != "" {
+		_, err = conn.handleSDP(answer)
+
+		if err != nil {
+			return err
+		}
+	}
 
 	return nil
 }
