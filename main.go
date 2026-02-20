@@ -20,16 +20,18 @@ func main() {
 	runCtx, runCancel := context.WithCancel(context.Background())
 	var runWG sync.WaitGroup
 
-	runWG.Add(1)
-	go func() {
-		defer runWG.Done()
+	if len(cfg.flags.local) > 0 {
+		runWG.Add(1)
+		go func() {
+			defer runWG.Done()
 
-		log.Printf("listening at %v", cfg.flags.local)
+			log.Printf("listening at %v", cfg.flags.local)
 
-		if err := listenSignaling(runCtx, cfg.flags.local); err != nil {
-			log.Fatal(err)
-		}
-	}()
+			if err := listenSignaling(runCtx, cfg.flags.local); err != nil {
+				log.Fatal(err)
+			}
+		}()
+	}
 
 	if len(cfg.flags.write) > 0 {
 		out, err := openOut(cfg.flags.write)

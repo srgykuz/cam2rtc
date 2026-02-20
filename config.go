@@ -51,8 +51,12 @@ func newConfig() config {
 }
 
 func checkConfig(cfg config) error {
-	if len(cfg.flags.local) == 0 {
-		return errors.New("local is missing")
+	if cfg.flags.local == "" && cfg.flags.remote == "" {
+		return errors.New("at least one, local or remote, is required")
+	}
+
+	if cfg.flags.read == "" && cfg.flags.write == "" {
+		return errors.New("at least one, read or write, is required")
 	}
 
 	return nil
