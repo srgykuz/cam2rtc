@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -84,11 +83,11 @@ func listenSignaling(ctx context.Context, addr string) error {
 }
 
 func iceHandler(w http.ResponseWriter, r *http.Request, sig signaling) error {
-	if ct := r.Header.Get("Content-Type"); ct != "text/plain" {
+	if ct := r.Header.Get("Content-Type"); ct != "application/json" {
 		return fmt.Errorf("invalid content type: %v", ct)
 	}
 
-	payload, err := base64Decode(r.Body)
+	payload, err := io.ReadAll(r.Body)
 
 	if err != nil {
 		return err
@@ -112,11 +111,11 @@ func iceHandler(w http.ResponseWriter, r *http.Request, sig signaling) error {
 }
 
 func sdpHandler(w http.ResponseWriter, r *http.Request, sig signaling) error {
-	if ct := r.Header.Get("Content-Type"); ct != "text/plain" {
+	if ct := r.Header.Get("Content-Type"); ct != "application/json" {
 		return fmt.Errorf("invalid content type: %v", ct)
 	}
 
-	payload, err := base64Decode(r.Body)
+	payload, err := io.ReadAll(r.Body)
 
 	if err != nil {
 		return err
@@ -139,31 +138,6 @@ func sdpHandler(w http.ResponseWriter, r *http.Request, sig signaling) error {
 	return nil
 }
 
-func base64Encode(b []byte) io.Reader {
-	encoded := make([]byte, base64.StdEncoding.EncodedLen(len(b)))
-
-	base64.StdEncoding.Encode(encoded, b)
-
-	return bytes.NewReader(encoded)
-}
-
-func base64Decode(r io.Reader) ([]byte, error) {
-	data, err := io.ReadAll(r)
-
-	if err != nil {
-		return nil, err
-	}
-
-	decoded := make([]byte, base64.StdEncoding.DecodedLen(len(data)))
-	n, err := base64.StdEncoding.Decode(decoded, data)
-
-	if err != nil {
-		return nil, err
-	}
-
-	return decoded[:n], nil
-}
-
 func sendICE(addr string, data signalingICE) error {
 	payload, err := json.Marshal(data)
 
@@ -171,9 +145,9 @@ func sendICE(addr string, data signalingICE) error {
 		return err
 	}
 
-	body := base64Encode(payload)
+	body := bytes.NewReader(payload)
 	uri := fmt.Sprintf("http://%v/ice", addr)
-	resp, err := http.Post(uri, "text/plain", body)
+	resp, err := http.Post(uri, "application/json", body)
 
 	if err != nil {
 		return err
@@ -201,9 +175,9 @@ func sendSDP(addr string, data signalingSDP) error {
 		return err
 	}
 
-	body := base64Encode(payload)
+	body := bytes.NewReader(payload)
 	uri := fmt.Sprintf("http://%v/sdp", addr)
-	resp, err := http.Post(uri, "text/plain", body)
+	resp, err := http.Post(uri, "application/json", body)
 
 	if err != nil {
 		return err
