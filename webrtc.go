@@ -115,30 +115,30 @@ func (conn connection) onTrack(tr *webrtc.TrackRemote, rec *webrtc.RTPReceiver) 
 	log.Printf("%v: new track: %v %v %v", conn.idS, tr.ID(), tr.StreamID(), tr.Kind().String())
 }
 
-func (conn connection) handleSDP(sdp signalingSDP) (signalingSDP, error) {
+func (conn connection) handleSDP(sdp dataSDP) (dataSDP, error) {
 	log.Printf("%v: got remote SDP", conn.idS)
 
 	if err := conn.peer.SetRemoteDescription(sdp.Data); err != nil {
-		return signalingSDP{}, err
+		return dataSDP{}, err
 	}
 
 	if conn.peer.LocalDescription() != nil {
-		return signalingSDP{}, nil
+		return dataSDP{}, nil
 	}
 
 	answer, err := conn.peer.CreateAnswer(nil)
 
 	if err != nil {
-		return signalingSDP{}, err
+		return dataSDP{}, err
 	}
 
-	data := signalingSDP{
-		ConnID: conn.id,
-		Data:   answer,
+	data := dataSDP{
+		Conn: conn.id,
+		Data: answer,
 	}
 
 	if err := conn.peer.SetLocalDescription(answer); err != nil {
-		return signalingSDP{}, err
+		return dataSDP{}, err
 	}
 
 	log.Printf("%v: answer sent", conn.idS)
@@ -167,9 +167,9 @@ func (conn connection) sendOffer(addr string) error {
 		return errors.New("offer is nil")
 	}
 
-	data := signalingSDP{
-		ConnID: conn.id,
-		Data:   *offer,
+	data := dataSDP{
+		Conn: conn.id,
+		Data: *offer,
 	}
 	answer, err := sendSDP(addr, data)
 
@@ -179,7 +179,7 @@ func (conn connection) sendOffer(addr string) error {
 		return err
 	}
 
-	if answer.ConnID != "" {
+	if answer.Conn != "" {
 		_, err = conn.handleSDP(answer)
 
 		if err != nil {

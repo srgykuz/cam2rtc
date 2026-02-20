@@ -11,7 +11,7 @@ import (
 func main() {
 	initLog()
 	cfg := newConfig()
-	sig := initSignaling(cfg)
+	sig := initSignaling(cfg.webrtc)
 
 	if err := checkConfig(cfg); err != nil {
 		log.Fatal(err)
@@ -40,7 +40,7 @@ func main() {
 
 		defer out.Close()
 
-		sig.onNewConnection(func(conn connection) {
+		sig.onConnection(func(conn connection) {
 			if err := conn.addTransceiverVideo(); err != nil {
 				log.Fatal(err)
 			}
@@ -68,7 +68,7 @@ func main() {
 			log.Fatal(err)
 		}
 
-		setConnection(conn.id, conn)
+		sig.setConnection(conn.id, conn)
 		track, sender, err := conn.addTrackIVF("video", "test")
 
 		if err != nil {
@@ -118,7 +118,7 @@ func main() {
 	fmt.Println()
 	log.Println("terminating...")
 
-	for _, conn := range getConnections() {
+	for _, conn := range sig.allConnections() {
 		conn.Close()
 	}
 
