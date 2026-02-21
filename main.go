@@ -69,7 +69,7 @@ func main() {
 				log.Printf("%v: writing", conn.idLog)
 				defer log.Printf("%v: done writing", conn.idLog)
 
-				if err := saveIVF(write, tr); err != nil {
+				if err := writeIVF(write, tr); err != nil {
 					log.Fatal(err)
 				}
 			})

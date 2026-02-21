@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -78,4 +79,20 @@ func waitSIGINT(ctx context.Context) {
 	case <-ctx.Done():
 	case <-ch:
 	}
+}
+
+func openIn(name string) (io.ReadCloser, error) {
+	if name == "" || name == "-" {
+		return os.Stdin, nil
+	}
+
+	return os.Open(name)
+}
+
+func openOut(name string) (io.WriteCloser, error) {
+	if name == "" || name == "-" {
+		return os.Stdout, nil
+	}
+
+	return os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
 }
