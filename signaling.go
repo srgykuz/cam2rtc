@@ -180,6 +180,14 @@ func initSignaling(cfg webrtc.Configuration) *signaling {
 	}
 
 	http.HandleFunc("/sdp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Access-Control-Allow-Origin", "*")
+		w.Header().Add("Access-Control-Allow-Methods", "*")
+		w.Header().Add("Access-Control-Allow-Headers", "*")
+
+		if r.Method == http.MethodOptions {
+			return
+		}
+
 		if err := sig.sdpHandler(w, r); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			w.Header().Add("Content-Type", "text/plain")
