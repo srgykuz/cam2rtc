@@ -61,18 +61,51 @@ func main() {
 		}()
 
 		sig.onConnection(func(conn connection) {
-			if err := conn.addReceiver(codecVP8); err != nil {
-				log.Fatal(err)
-			}
+			if read != nil {
+				track, sender, err := conn.addTrack(codecVP8, "test", "stream")
 
-			conn.onTrack(func(tr *webrtc.TrackRemote, re *webrtc.RTPReceiver) {
-				log.Printf("%v: writing", conn.idLog)
-				defer log.Printf("%v: done writing", conn.idLog)
-
-				if err := writeIVF(write, tr); err != nil {
+				if err != nil {
 					log.Fatal(err)
 				}
-			})
+
+				runWG.Add(1)
+				go func() {
+					defer runWG.Done()
+
+					<-conn.onRemoteConnected
+
+					log.Printf("%v: streaming", conn.idLog)
+					defer log.Printf("%v: done streaming", conn.idLog)
+
+					if err := streamIVF(read, track); err != nil {
+						log.Fatal(err)
+					}
+				}()
+
+				runWG.Add(1)
+				go func() {
+					defer runWG.Done()
+
+					if err := readRTCP(sender); err != nil {
+						log.Fatal(err)
+					}
+				}()
+			}
+
+			if write != nil {
+				if err := conn.addReceiver(codecVP8); err != nil {
+					log.Fatal(err)
+				}
+
+				conn.onTrack(func(tr *webrtc.TrackRemote, re *webrtc.RTPReceiver) {
+					log.Printf("%v: writing", conn.idLog)
+					defer log.Printf("%v: done writing", conn.idLog)
+
+					if err := writeIVF(write, tr); err != nil {
+						log.Fatal(err)
+					}
+				})
+			}
 		})
 	}
 
