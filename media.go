@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"time"
 
@@ -34,11 +33,7 @@ func readRTCP(sender *webrtc.RTPSender) error {
 	}
 }
 
-func streamIVF(in io.Reader, track *webrtc.TrackLocalStaticSample) error {
-	if k := track.Kind(); k != webrtc.RTPCodecTypeVideo {
-		return fmt.Errorf("invalid track kind: %v", k)
-	}
-
+func readIVF(in io.Reader, out chan<- media.Sample) error {
 	reader, header, err := ivfreader.NewWith(in)
 
 	if err != nil {
@@ -65,19 +60,21 @@ func streamIVF(in io.Reader, track *webrtc.TrackLocalStaticSample) error {
 			Duration: frameDuration,
 		}
 
-		if err := track.WriteSample(sample); err != nil {
-			return err
+		select {
+		case out <- sample:
+		default:
+			return errors.New("buffer exhaustion")
 		}
 	}
 
 	return nil
 }
 
-func writeIVF(out io.Writer, track *webrtc.TrackRemote) error {
-	if k := track.Kind(); k != webrtc.RTPCodecTypeVideo {
-		return fmt.Errorf("invalid track kind: %v", k)
-	}
+func writeIVF(track *webrtc.TrackLocalStaticSample, sample media.Sample) error {
+	return track.WriteSample(sample)
+}
 
+func saveIVF(out io.Writer, track *webrtc.TrackRemote) error {
 	writer, err := ivfwriter.NewWith(out)
 
 	if err != nil {

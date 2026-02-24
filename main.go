@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
 )
 
 func main() {
@@ -21,10 +22,12 @@ func main() {
 
 	runCtx, runCancel := context.WithCancel(context.Background())
 	var runWG sync.WaitGroup
+	var runMu sync.Mutex
 
-	var read io.ReadCloser
 	var write io.WriteCloser
 	closers := []io.Closer{}
+	samples := make(chan media.Sample, 100)
+	tracks := []*webrtc.TrackLocalStaticSample{}
 
 	if len(cfg.flags.read) > 0 {
 		in, err := openIn(cfg.flags.read)
@@ -33,8 +36,41 @@ func main() {
 			log.Fatal(err)
 		}
 
-		read = in
 		closers = append(closers, in)
+
+		runWG.Add(1)
+		go func() {
+			defer runWG.Done()
+
+			if err := readIVF(in, samples); err != nil {
+				log.Fatal(err)
+			}
+		}()
+
+		runWG.Add(1)
+		go func() {
+			defer runWG.Done()
+
+			for s := range samples {
+				out := []*webrtc.TrackLocalStaticSample{}
+
+				runMu.Lock()
+
+				for _, t := range tracks {
+					if t.Kind() == webrtc.RTPCodecTypeVideo {
+						out = append(out, t)
+					}
+				}
+
+				runMu.Unlock()
+
+				for _, t := range out {
+					if err := writeIVF(t, s); err != nil {
+						log.Fatal(err)
+					}
+				}
+			}
+		}()
 	}
 
 	if len(cfg.flags.write) > 0 {
@@ -61,7 +97,7 @@ func main() {
 		}()
 
 		sig.onConnection(func(conn connection) {
-			if read != nil {
+			if len(cfg.flags.read) > 0 {
 				track, sender, err := conn.addTrack(codecVP8, "test", "stream")
 
 				if err != nil {
@@ -74,12 +110,9 @@ func main() {
 
 					<-conn.onRemoteConnected
 
-					log.Printf("%v: streaming", conn.idLog)
-					defer log.Printf("%v: done streaming", conn.idLog)
-
-					if err := streamIVF(read, track); err != nil {
-						log.Fatal(err)
-					}
+					runMu.Lock()
+					tracks = append(tracks, track)
+					runMu.Unlock()
 				}()
 
 				runWG.Add(1)
@@ -92,17 +125,16 @@ func main() {
 				}()
 			}
 
-			if write != nil {
+			if len(cfg.flags.write) > 0 {
 				if err := conn.addReceiver(codecVP8); err != nil {
 					log.Fatal(err)
 				}
 
 				conn.onTrack(func(tr *webrtc.TrackRemote, re *webrtc.RTPReceiver) {
-					log.Printf("%v: writing", conn.idLog)
-					defer log.Printf("%v: done writing", conn.idLog)
-
-					if err := writeIVF(write, tr); err != nil {
-						log.Fatal(err)
+					if tr.Kind() == webrtc.RTPCodecTypeVideo {
+						if err := saveIVF(write, tr); err != nil {
+							log.Fatal(err)
+						}
 					}
 				})
 			}
@@ -130,12 +162,9 @@ func main() {
 
 			<-conn.onRemoteConnected
 
-			log.Printf("%v: streaming", conn.idLog)
-			defer log.Printf("%v: done streaming", conn.idLog)
-
-			if err := streamIVF(read, track); err != nil {
-				log.Fatal(err)
-			}
+			runMu.Lock()
+			tracks = append(tracks, track)
+			runMu.Unlock()
 		}()
 
 		runWG.Add(1)
@@ -175,6 +204,8 @@ func main() {
 			log.Print(err)
 		}
 	}
+
+	close(samples)
 
 	runWG.Wait()
 }
