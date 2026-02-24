@@ -1,9 +1,23 @@
+/**
+ * @type {RTCPeerConnection}
+ */
+let connection = null;
+
 function main() {
-    document.getElementById("run").onclick = run;
+    document.getElementById("connect").onclick = connect;
+    document.getElementById("disconnect").onclick = disconnect;
 }
 
-async function run() {
-    const connection = new RTCPeerConnection({
+async function connect() {
+    if (connection !== null) {
+        throw new Error("Already connected");
+    }
+
+    const address = document.getElementById("form-address").value;
+    const send = document.getElementById("form-send").checked;
+    const receive = document.getElementById("form-receive").checked;
+
+    connection = new RTCPeerConnection({
         iceServers: [{
             urls: "stun:stun.l.google.com:19302"
         }]
@@ -18,7 +32,7 @@ async function run() {
             return
         }
 
-        const resp = await fetch("http://127.0.0.1:5000/sdp", {
+        const resp = await fetch(`http://${address}/sdp`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -39,22 +53,34 @@ async function run() {
         onConnectedResolve();
     };
 
-    connection.ontrack = (e) => {
-        const el = document.createElement(e.track.kind);
+    if (receive) {
+        connection.addTransceiver("video", { direction: "recvonly" });
+        connection.ontrack = (e) => {
+            const el = document.createElement(e.track.kind);
 
-        el.srcObject = e.streams[0];
-        el.autoplay = true;
-        el.controls = true;
+            el.srcObject = e.streams[0];
+            el.autoplay = true;
+            el.controls = true;
 
-        document.getElementById("video").appendChild(el);
-    };
-
-    connection.addTransceiver("video", { direction: "recvonly" });
+            document.getElementById("video").appendChild(el);
+        };
+    }
 
     const sdp = await connection.createOffer();
     await connection.setLocalDescription(sdp);
 
     await onConnected;
+}
+
+async function disconnect() {
+    if (connection === null) {
+        throw new Error("Not connected");
+    }
+
+    connection.close();
+    connection = null;
+
+    document.getElementById("video").childNodes.forEach((el) => el.remove());
 }
 
 if (document.readyState === "complete") {

@@ -10,7 +10,28 @@
 </head>
 
 <body>
-    <button class="button" id="run">run</button>
+    <div class="form">
+        <div>
+            <label for="form-address">address</label>
+            <input type="text" name="form-address" id="form-address" value="127.0.0.1:5000" placeholder="ip:port" />
+        </div>
+
+        <div>
+            <label for="form-send">send</label>
+            <input type="checkbox" name="form-send" id="form-send" />
+        </div>
+
+        <div>
+            <label for="form-receive">receive</label>
+            <input type="checkbox" name="form-receive" id="form-receive" checked />
+        </div>
+    </div>
+
+    <div class="buttons"">
+        <button id="connect">connect</button>
+        <button id="disconnect">disconnect</button>
+    </div>
+
     <div id="video"></div>
 </body>
 

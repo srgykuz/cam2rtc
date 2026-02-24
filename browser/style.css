@@ -1,7 +1,31 @@
-body > * {
+body {
+    font-size: 1.5rem;
+    margin: 1rem;
+}
+
+body>* {
     margin-bottom: 1rem;
 }
 
-.button {
-    font-size: 2rem;
+.form,
+.form>* {
+    display: flex;
+    align-items: center;
+}
+
+.form>* {
+    margin-right: 1rem;
+}
+
+.form label {
+    margin-right: 0.2rem;
+}
+
+.form input {
+    font-size: 1rem;
+}
+
+.buttons button {
+    font-size: inherit;
+    margin-right: 0.2rem;
 }
