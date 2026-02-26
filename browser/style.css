@@ -32,7 +32,10 @@ body>* {
 
 .video video {
     width: 640px;
-    height: auto;
+    height: 480px;
+    display: inline-block;
+    margin-right: 1rem;
+    border: 1px solid black;
 }
 
 .connecting {

@@ -29,6 +29,8 @@ async function connect() {
     connection.oniceconnectionstatechange = () => console.log(`ice state: ${connection.iceConnectionState}`);
 
     const { promise: onicedone, resolve: onicedoneresolve } = Promise.withResolvers();
+    const { promise: onconnected, resolve: onconnectedresolve } = Promise.withResolvers();
+
     onicedone.then(async () => {
         const resp = await fetch(`http://${address}/sdp`, {
             method: "POST",
@@ -48,6 +50,9 @@ async function connect() {
         const body = JSON.parse(await resp.text());
         await connection.setRemoteDescription(body.data);
 
+        onconnectedresolve();
+    });
+    onconnected.then(() => {
         document.getElementById("connecting").style.display = "none";
     });
 
@@ -58,16 +63,21 @@ async function connect() {
     };
     setTimeout(onicedoneresolve, 3 * 1000);
 
+    if (send) {
+        connection.addTransceiver("video", { direction: "sendonly" });
+
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        stream.getTracks().forEach((track) => connection.addTrack(track, stream));
+
+        onconnected.then(() => {
+            appendStream(stream);
+        });
+    }
+
     if (receive) {
         connection.addTransceiver("video", { direction: "recvonly" });
         connection.ontrack = (e) => {
-            const el = document.createElement(e.track.kind);
-
-            el.srcObject = e.streams[0];
-            el.autoplay = true;
-            el.controls = true;
-
-            document.getElementById("video").appendChild(el);
+            appendStream(e.streams[0]);
         };
     }
 
@@ -83,7 +93,17 @@ async function disconnect() {
     connection.close();
     connection = null;
 
-    document.getElementById("video").childNodes.forEach((el) => el.remove());
+    document.getElementById("video").innerHTML = "";
+}
+
+function appendStream(stream) {
+    const el = document.createElement("video");
+
+    el.srcObject = stream;
+    el.autoplay = true;
+    el.controls = true;
+
+    document.getElementById("video").appendChild(el);
 }
 
 if (document.readyState === "complete") {
