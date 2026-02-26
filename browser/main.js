@@ -13,6 +13,8 @@ async function connect() {
         throw new Error("Already connected");
     }
 
+    document.getElementById("connecting").style.display = "block";
+
     const address = document.getElementById("form-address").value;
     const send = document.getElementById("form-send").checked;
     const receive = document.getElementById("form-receive").checked;
@@ -26,12 +28,8 @@ async function connect() {
     connection.onconnectionstatechange = () => console.log(`conn state: ${connection.connectionState}`);
     connection.oniceconnectionstatechange = () => console.log(`ice state: ${connection.iceConnectionState}`);
 
-    const { promise: onConnected, resolve: onConnectedResolve } = Promise.withResolvers();
-    connection.onicecandidate = async (e) => {
-        if (e.candidate !== null) {
-            return
-        }
-
+    const { promise: onicedone, resolve: onicedoneresolve } = Promise.withResolvers();
+    onicedone.then(async () => {
         const resp = await fetch(`http://${address}/sdp`, {
             method: "POST",
             headers: {
@@ -50,8 +48,15 @@ async function connect() {
         const body = JSON.parse(await resp.text());
         await connection.setRemoteDescription(body.data);
 
-        onConnectedResolve();
+        document.getElementById("connecting").style.display = "none";
+    });
+
+    connection.onicecandidate = (e) => {
+        if (e.candidate === null) {
+            onicedoneresolve();
+        }
     };
+    setTimeout(onicedoneresolve, 3 * 1000);
 
     if (receive) {
         connection.addTransceiver("video", { direction: "recvonly" });
@@ -68,8 +73,6 @@ async function connect() {
 
     const sdp = await connection.createOffer();
     await connection.setLocalDescription(sdp);
-
-    await onConnected;
 }
 
 async function disconnect() {

@@ -34,3 +34,7 @@ body>* {
     width: 640px;
     height: auto;
 }
+
+.connecting {
+    display: none;
+}
