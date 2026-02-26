@@ -29,3 +29,8 @@ body>* {
     font-size: inherit;
     margin-right: 0.2rem;
 }
+
+.video video {
+    width: 640px;
+    height: auto;
+}
