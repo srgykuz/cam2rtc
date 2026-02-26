@@ -19,12 +19,20 @@ func isStdinClosed(err error) bool {
 	return err.Error() == "read /dev/stdin: file already closed"
 }
 
+func isPipeClosed(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	return err.Error() == "io: read/write on closed pipe"
+}
+
 func readRTCP(sender *webrtc.RTPSender) error {
 	buf := make([]byte, 1500)
 
 	for {
 		if _, _, err := sender.Read(buf); err != nil {
-			if errors.Is(err, io.EOF) {
+			if errors.Is(err, io.EOF) || isPipeClosed(err) {
 				return nil
 			}
 
