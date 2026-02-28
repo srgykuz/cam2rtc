@@ -1,1 +1,1 @@
-# webcam2webrtc
+# cam2rtc

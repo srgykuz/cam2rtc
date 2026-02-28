@@ -1,4 +1,4 @@
-module webcam2webrtc
+module cam2rtc
 
 go 1.25.7
 
