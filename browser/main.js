@@ -32,13 +32,14 @@ async function connect() {
     const { promise: onconnected, resolve: onconnectedresolve } = Promise.withResolvers();
 
     onicedone.then(async () => {
+        const id = Math.random().toString(16).slice(2);
         const resp = await fetch(`http://${address}/sdp`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({
-                conn: crypto.randomUUID(),
+                conn: id,
                 data: connection.localDescription
             })
         });
